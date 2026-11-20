@@ -15,7 +15,7 @@ export const getMarketTier = (purchaseCost: number): MarketTier => {
   return 4
 }
 
-export const CARD_DEFINITIONS: CardDefinition[] = [
+export const CARD_DEFINITIONS: CardDefinition[] = ([
   {
     id: 'hidden',
     name: 'Hidden Card',
@@ -68,7 +68,7 @@ export const CARD_DEFINITIONS: CardDefinition[] = [
     movementType: 'GREEN',
     movementValue: 6,
     goldValue: 1,
-    purchaseCost: 8,
+    purchaseCost: 7,
   },
   {
     id: 'sailor',
@@ -185,7 +185,7 @@ export const CARD_DEFINITIONS: CardDefinition[] = [
     movementType: 'WILD',
     movementValue: 4,
     goldValue: 1,
-    purchaseCost: 8,
+    purchaseCost: 7,
   },
   {
     id: 'river_grove',
@@ -207,7 +207,7 @@ export const CARD_DEFINITIONS: CardDefinition[] = [
     secondaryMovementType: 'BLUE',
     secondaryMovementValue: 3,
     goldValue: 1,
-    purchaseCost: 8,
+    purchaseCost: 7,
   },
   {
     id: 'sunlit_grove',
@@ -229,7 +229,7 @@ export const CARD_DEFINITIONS: CardDefinition[] = [
     secondaryMovementType: 'YELLOW',
     secondaryMovementValue: 3,
     goldValue: 3,
-    purchaseCost: 8,
+    purchaseCost: 7,
   },
   {
     id: 'desert_spring',
@@ -251,7 +251,7 @@ export const CARD_DEFINITIONS: CardDefinition[] = [
     secondaryMovementType: 'BLUE',
     secondaryMovementValue: 3,
     goldValue: 3,
-    purchaseCost: 8,
+    purchaseCost: 7,
   },
   {
     id: 'shortcut_map',
@@ -407,7 +407,10 @@ export const CARD_DEFINITIONS: CardDefinition[] = [
     actionEffect: 'HEX_SEAL',
     actionCategory: 'CURSE',
   },
-]
+] as CardDefinition[]).map((card): CardDefinition => ({
+  ...card,
+  purchaseCost: card.purchaseCost - 1,
+}))
 
 export const CARD_BY_ID = Object.fromEntries(
   CARD_DEFINITIONS.map((card) => [card.id, card]),
