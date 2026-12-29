@@ -20,64 +20,81 @@ export function PlayerPawn({
 }: PlayerPawnProps) {
   const id = useId()
   const color = playerColor(index, player.color)
-  const rim = local ? '#fff4bd' : '#102031'
-  const finish = `url(#${id}-finish)`
-  const body = 'M-4 4 Q-3 9 -7 12 C-9 16 9 16 7 12 Q3 9 4 4Z'
+  const trim = local ? '#fff1b6' : '#d8a361'
+  const cloak =
+    'M-7 0 Q-10 -5 -4 -11 L1 -14 Q9 -10 7 0 L6 2 Q7 9 10 14 Q1 19 -10 14 Q-7 8 -7 0Z'
+  const shield = 'M-5 3 L1 1 L8 3 Q9 12 1 16 Q-6 12 -5 3Z'
 
   return (
     <g
       transform={`translate(${x} ${y}) scale(${local ? 1 : 0.84})`}
+      strokeLinejoin="round"
+      strokeLinecap="round"
       fill={color}
     >
       <defs>
-        <radialGradient id={`${id}-orb`} cx="34%" cy="26%" r="75%">
-          <stop stopColor="white" stopOpacity=".78" />
-          <stop offset=".58" stopColor="white" stopOpacity=".12" />
-          <stop offset=".91" stopColor="#091126" stopOpacity=".48" />
-          <stop offset="1" stopColor="white" stopOpacity=".28" />
-        </radialGradient>
-        <linearGradient id={`${id}-finish`}>
-          <stop stopColor="#071329" stopOpacity=".55" />
-          <stop offset=".24" stopColor="white" stopOpacity=".68" />
-          <stop offset=".48" stopColor="white" stopOpacity="0" />
-          <stop offset=".84" stopColor="#071329" stopOpacity=".65" />
-          <stop offset="1" stopColor="white" stopOpacity=".18" />
+        <linearGradient id={`${id}-cloth`} x2="95%" y2="30%">
+          <stop stopColor="#fff5ce" stopOpacity=".55" />
+          <stop offset=".32" stopColor="#fff5ce" stopOpacity=".05" />
+          <stop offset=".78" stopColor="#10152b" stopOpacity=".52" />
+          <stop offset="1" stopColor="#10152b" stopOpacity=".8" />
+        </linearGradient>
+        <linearGradient id={`${id}-bronze`}>
+          <stop stopColor="#502e20" />
+          <stop offset=".26" stopColor="#edbd70" />
+          <stop offset=".65" stopColor="#975731" />
+          <stop offset="1" stopColor="#382421" />
         </linearGradient>
       </defs>
-      <ellipse cx="1" cy="17" rx="10" ry="3" fill="#091126" opacity=".45" />
+      <ellipse cy="17" rx="10" ry="3" fill="#101d22" opacity=".65" />
       <path
-        d="M-9 13 V16 C-9 20 9 20 9 16 V13Z"
-        fill="#162137"
-        stroke={rim}
-        strokeWidth="1.5"
+        d="M-10 14 V16 C-10 20 10 20 10 16 V14Z"
+        fill={`url(#${id}-bronze)`}
+        stroke="#211d23"
       />
-      <ellipse cy="13.5" rx="9" ry="3" stroke={rim} />
-      <ellipse cy="13.5" rx="9" ry="3" fill={finish} />
-      <path d={body} stroke={rim} strokeWidth="1.4" />
-      <path d={body} fill={finish} />
       <ellipse
-        cy="6"
-        rx="5.6"
-        ry="1.9"
-        fill="#eeb853"
-        stroke="#67401c"
-        strokeWidth=".6"
+        cy="14"
+        rx="10"
+        ry="3"
+        fill="#293535"
+        stroke={trim}
+        strokeWidth={local ? 1.5 : 0.8}
       />
-      <ellipse cy="6" rx="5.6" ry="1.9" fill={finish} />
-      <circle cy="-2" r="8.5" stroke={rim} strokeWidth={local ? 2 : 1.5} />
-      <circle cy="-2" r="8.5" fill={`url(#${id}-orb)`} />
+
+      <path d={cloak} stroke={local ? trim : '#10232b'} strokeWidth="1.6" />
+      <path d={cloak} fill={`url(#${id}-cloth)`} />
+      <path
+        d="M-6 1 L-8 14 L-4 9 L-4 15 L4 14 L8 15 L5 2Z"
+        fill="#101b29"
+        opacity=".52"
+      />
+      <path
+        d="M-7 0 Q-6 -6 0 -9 Q6 -6 6 0 Q0 5 -7 0Z"
+        fill="#101c27"
+        stroke={trim}
+        strokeWidth=".85"
+      />
+      <path
+        d="M-3.5 -3 L-2 -2.6 M1 -2.6 L2.5 -3"
+        stroke="#ffe7a0"
+        strokeWidth="1.4"
+      />
+      <path d="M-7 -4 Q-5 -9 1 -12 L-1 -9Z" fill="#fff5cd" opacity=".48" />
+      <path
+        d="M-8 0 Q-4 4 6 1 L2 6 Q-5 5 -8 0Z"
+        fill="#6a3827"
+        stroke={trim}
+        strokeWidth=".7"
+      />
+
+      <path d={shield} stroke="#2b2021" strokeWidth="2.6" />
+      <path d={shield} stroke={trim} strokeWidth="1.4" />
+      <path d="M-4 3.6 L1 2 V15 Q-5 11 -4 3.6Z" fill="#fff7de" opacity=".3" />
       <PlayerSymbol
         symbol={playerSymbol(index, player.symbol)}
-        size={13}
-        x={-6.5}
-        y={-8.5}
-      />
-      <path
-        d="M-6 -6 Q-5 -8 -2 -9"
-        fill="none"
-        stroke="white"
-        strokeLinecap="round"
-        opacity=".85"
+        size={11}
+        x={-4.25}
+        y={2.2}
       />
     </g>
   )
