@@ -1,14 +1,27 @@
+import { IconButton } from './IconButton.js'
 import {
   canAffordMove,
   getEffectiveMoveRequirements,
   getReachableMovePaths,
+  getMovePathPreview,
+  createMovePathPaymentPlan,
+  type MovePathPreview,
+  type MovePathPaymentPlan,
   getMoveRequirements,
   getTerrainCost,
   prepareMovementTiles,
   type MoveRequirement,
 } from '@game-engine'
-import type { GameState, HexTile, MovementPool, PlayerState } from '@shared'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { GameState, HexTile, MovementPool } from '@shared'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { movementLabels, movementUnitLabel, terrainLabels } from '../labels.js'
 import { playerColor, playerSymbol } from '../playerColors.js'
 import { PlayerBadge } from './PlayerBadge.js'
@@ -193,6 +206,11 @@ export function HexMap({
     [rotation],
   )
   const [selectedHexId, setSelectedHexId] = useState<string>()
+  const [moveProposal, setMoveProposal] = useState<{
+    game: GameState
+    path: string[]
+    preview: MovePathPreview
+  }>()
   const [selectedDragonId, setSelectedDragonId] = useState<string>()
   const [inspectedDragonId, setInspectedDragonId] = useState<string>()
   const [inspectedHexId, setInspectedHexId] = useState<string>()
@@ -214,14 +232,7 @@ export function HexMap({
   latestGameRef.current = game
   const svgRef = useRef<SVGSVGElement>(null)
   const tileInfoDialogRef = useRef<HTMLDialogElement>(null)
-  const paymentDialogRef = useRef<HTMLDialogElement>(null)
-  const paymentResolverRef = useRef<
-    ((payment: MovementPool | undefined | null) => void) | null
-  >(null)
-  const [pendingPayment, setPendingPayment] = useState<{
-    amount: number
-    available: MovementPool
-  }>()
+  const moveDialogRef = useRef<HTMLDialogElement>(null)
   const [selectedPayment, setSelectedPayment] =
     useState<MovementPool>(emptyPayment)
   const dragRef = useRef<{
@@ -337,11 +348,12 @@ export function HexMap({
   )
   const formatRequirements = (requirements: MoveRequirement[]): string =>
     requirements
-      .map((requirement) =>
-        movementUnitLabel(
-          requirement.type === 'ANY' ? 'WILD' : requirement.type,
-          requirement.amount,
-        ),
+      .map(
+        (requirement) =>
+          `${requirement.amount} ${movementUnitLabel(
+            requirement.type === 'ANY' ? 'WILD' : requirement.type,
+            requirement.amount,
+          )}`,
       )
       .join(' + ')
   const openTileInfo = (hexId: string) => {
@@ -514,6 +526,92 @@ export function HexMap({
         : new Map<string, string[]>(),
     [blockTargeting, game, isActive, playerId],
   )
+  const movePreview =
+    moveProposal?.game === game &&
+    playerId &&
+    isActive &&
+    !blockTargeting &&
+    !selectedDragonId &&
+    !isAnimatingMove
+      ? moveProposal.preview
+      : undefined
+  const selectedAnyAmount = movementTypes.reduce(
+    (sum, type) => sum + selectedPayment[type],
+    0,
+  )
+  const paymentIsComplete =
+    !movePreview?.payment || selectedAnyAmount === movePreview.payment.anyAmount
+  useEffect(() => {
+    if (!movePreview && moveDialogRef.current?.open)
+      moveDialogRef.current.close()
+  }, [movePreview])
+  useLayoutEffect(() => {
+    const dialog = moveDialogRef.current
+    if (!movePreview || !dialog?.open) return
+    const scope =
+      svgRef.current?.closest('.game-main') ??
+      svgRef.current?.closest('.game-shell')
+    const handPanel = scope?.querySelector<HTMLElement>('.hand-panel')
+    let frame = 0
+    const positionDialog = () => {
+      frame = 0
+      if (!dialog.open) return
+      const margin = 12
+      const viewportWidth = document.documentElement.clientWidth
+      const viewportHeight = window.innerHeight
+      const hand = handPanel?.getBoundingClientRect()
+      const width = Math.min(
+        420,
+        hand?.width ?? 420,
+        viewportWidth - margin * 2,
+      )
+      if (dialog.style.width !== `${width}px`) dialog.style.width = `${width}px`
+      const bounds = dialog.getBoundingClientRect()
+      const centerX = hand ? hand.left + hand.width / 2 : viewportWidth / 2
+      const centerY = hand ? hand.top + hand.height / 2 : viewportHeight / 2
+      const x = Math.max(
+        margin + bounds.width / 2,
+        Math.min(centerX, viewportWidth - margin - bounds.width / 2),
+      )
+      const y = Math.max(
+        margin + bounds.height / 2,
+        Math.min(centerY, viewportHeight - margin - bounds.height / 2),
+      )
+      dialog.style.setProperty('--move-dialog-x', `${x}px`)
+      dialog.style.setProperty('--move-dialog-y', `${y}px`)
+    }
+    const schedulePosition = () => {
+      if (!frame) frame = requestAnimationFrame(positionDialog)
+    }
+    positionDialog()
+    const observer = new ResizeObserver(schedulePosition)
+    if (handPanel) observer.observe(handPanel)
+    observer.observe(dialog)
+    window.addEventListener('resize', schedulePosition)
+    window.addEventListener('scroll', schedulePosition, true)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener('resize', schedulePosition)
+      window.removeEventListener('scroll', schedulePosition, true)
+    }
+  }, [movePreview])
+  const previewPoints =
+    movePreview && currentTile
+      ? [currentTile.id, ...movePreview.hexIds].flatMap((id) => {
+          const tile = tilesById.get(id)
+          return tile ? [hexToPixel(tile.q, tile.r, HEX_SPACING)] : []
+        })
+      : []
+  const proposeMove = (destinationId: string) => {
+    const path = reachablePaths.get(destinationId)
+    if (!path?.length || isAnimatingMove || !playerId) return
+    const preview = getMovePathPreview(game, playerId, path)
+    if (!preview) return
+    setSelectedPayment(emptyPayment())
+    setMoveProposal({ game, path: preview.hexIds, preview })
+    moveDialogRef.current?.showModal()
+  }
   const reachable = useMemo(
     () => new Set(reachablePaths.keys()),
     [reachablePaths],
@@ -759,49 +857,13 @@ export function HexMap({
       animationIdRef.current += 1
       setIsAnimatingMove(false)
       setAnimatedPlayerPosition(undefined)
-      paymentDialogRef.current?.close()
+      moveDialogRef.current?.close()
     }
   }, [game.currentPlayerId, isActive, isAnimatingMove, playerId])
 
-  const chooseAnyPayment = (
-    player: PlayerState,
-    from: HexTile,
-    to: HexTile,
-    tiles: HexTile[],
-  ): Promise<MovementPool | undefined | null> => {
-    const requirements = getEffectiveMoveRequirements(
-      player,
-      from,
-      to,
-      tiles,
-      game.dragons,
-    )
-    const amount = requirements
-      .filter((requirement) => requirement.type === 'ANY')
-      .reduce((sum, requirement) => sum + requirement.amount, 0)
-    if (amount === 0) return Promise.resolve(undefined)
-    const available = { ...player.availableMovement }
-    for (const requirement of requirements) {
-      if (requirement.type === 'ANY') continue
-      const colored = Math.min(available[requirement.type], requirement.amount)
-      available[requirement.type] -= colored
-      available.WILD -= requirement.amount - colored
-    }
-    if (movementTypes.filter((type) => available[type] > 0).length < 2) {
-      return Promise.resolve(undefined)
-    }
-    setSelectedPayment(emptyPayment())
-    setPendingPayment({ amount, available })
-    return new Promise((resolve) => {
-      paymentResolverRef.current = resolve
-      paymentDialogRef.current?.showModal()
-    })
-  }
-
-  const animateMovePath = async (destinationId: string): Promise<void> => {
+  const animateMovePath = async (plan: MovePathPaymentPlan): Promise<void> => {
     if (isAnimatingMove || !playerId) return
-    const path = reachablePaths.get(destinationId)
-    if (!path?.length || !currentTile) return
+    if (!plan.steps.length || !currentTile) return
 
     const animationId = animationIdRef.current + 1
     animationIdRef.current = animationId
@@ -815,8 +877,8 @@ export function HexMap({
     setAnimatedPlayerPosition(hexToPixel(from.q, from.r, HEX_SPACING))
 
     try {
-      for (const nextHexId of path) {
-        const next = game.map.tiles.find((tile) => tile.id === nextHexId)
+      for (const step of plan.steps) {
+        const next = game.map.tiles.find((tile) => tile.id === step.hexId)
         if (!next) break
         const liveGame = latestGameRef.current
         const livePlayer = liveGame.players.find(
@@ -826,19 +888,14 @@ export function HexMap({
           animationIdRef.current !== animationId ||
           liveGame.currentPlayerId !== playerId ||
           liveGame.turnNumber !== turnNumber ||
-          livePlayer?.position !== from.id
+          livePlayer?.position !== from.id ||
+          livePlayer.pendingCampReward ||
+          liveGame.status !== 'ACTIVE'
         ) {
           break
         }
 
-        const anyMovementSpent = await chooseAnyPayment(
-          livePlayer,
-          from,
-          next,
-          liveGame.map.tiles,
-        )
-        if (animationIdRef.current !== animationId || anyMovementSpent === null)
-          break
+        const anyMovementSpent = step.anyMovementSpent
         const startPoint = hexToPixel(from.q, from.r, HEX_SPACING)
         const endPoint = hexToPixel(next.q, next.r, HEX_SPACING)
         const startedAt = performance.now()
@@ -873,6 +930,30 @@ export function HexMap({
         setAnimatedPlayerPosition(endPoint)
         const moved = await onSelectHex(next.id, anyMovementSpent)
         if (!moved) break
+        // The socket acknowledgement can arrive before React commits the new
+        // snapshot. Wait for the confirmed position before starting another step.
+        const updateArrived = await new Promise<boolean>((resolve) => {
+          const deadline = performance.now() + 5000
+          const check = () => {
+            const live = latestGameRef.current
+            const position = live.players.find(
+              (player) => player.id === playerId,
+            )?.position
+            if (position === next.id) {
+              resolve(true)
+            } else if (
+              animationIdRef.current !== animationId ||
+              live.currentPlayerId !== playerId ||
+              live.turnNumber !== turnNumber ||
+              position !== from.id ||
+              performance.now() >= deadline
+            ) {
+              resolve(false)
+            } else requestAnimationFrame(check)
+          }
+          check()
+        })
+        if (!updateArrived) break
         from = next
       }
     } finally {
@@ -956,7 +1037,12 @@ export function HexMap({
   )
 
   return (
-    <div className="panel map-panel">
+    <div
+      className="panel map-panel"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && movePreview) setMoveProposal(undefined)
+      }}
+    >
       <div className="panel-header">
         <strong>Mapa krain</strong>
         <div className="map-controls">
@@ -1152,7 +1238,7 @@ export function HexMap({
         ref={svgRef}
         viewBox={`${mapView.centerX + pan.x - mapView.width / (2 * zoom)} ${mapView.centerY + pan.y - mapView.height / (2 * zoom)} ${mapView.width / zoom} ${mapView.height / zoom}`}
         className="hex-map"
-        role="img"
+        role="group"
         aria-label="Magiczna mapa krain"
         onPointerDown={(event) => {
           if (event.button !== 0) return
@@ -1347,42 +1433,54 @@ export function HexMap({
             const isDragonPenaltyZone = tileDragonDistance === 2
             const isDragonTarget = isDragonMoveTarget(tile)
             const isLocalTile = localPlayer?.position === tile.id
+            const selectTile = () => {
+              setSelectedHexId(tile.id)
+              setMoveProposal(undefined)
+              if (isAnimatingMove) return
+              if (blockTargeting) {
+                if (isBlockTarget) onBlockHex(tile.id)
+                else openTileInfo(tile.id)
+                return
+              }
+              if (selectedDragon) {
+                if (isDragonTarget) {
+                  void onMoveDragon(selectedDragon.id, tile.id).then((ok) => {
+                    if (ok) setSelectedDragonId(undefined)
+                  })
+                } else {
+                  openTileInfo(tile.id)
+                }
+                return
+              }
+              if (isActive && isReachable) {
+                proposeMove(tile.id)
+              } else if (isActive && isShortcutObstacle && shortcutLanding) {
+                proposeMove(shortcutLanding.id)
+              } else if (isAvailableStart) {
+                onChooseStart(tile.id)
+              } else {
+                openTileInfo(tile.id)
+              }
+            }
             return (
               <g
                 key={tile.id}
+                data-hex-id={tile.id}
                 className={`map-tile${!blockTargeting && ((isActive && (isReachable || isShortcutObstacle)) || isAvailableStart) ? ' reachable-hex' : ''}${isBlockTarget ? ' curse-target-hex' : ''}${isDragonBlockedZone ? ' dragon-block-zone' : ''}${isDragonPenaltyZone ? ' dragon-penalty-zone' : ''}${isDragonTarget ? ' dragon-target-hex' : ''}`}
-                onClick={() => {
-                  setSelectedHexId(tile.id)
-                  if (isAnimatingMove) return
-                  if (blockTargeting) {
-                    if (isBlockTarget) onBlockHex(tile.id)
-                    else openTileInfo(tile.id)
-                    return
-                  }
-                  if (selectedDragon) {
-                    if (isDragonTarget) {
-                      void onMoveDragon(selectedDragon.id, tile.id).then(
-                        (ok) => {
-                          if (ok) setSelectedDragonId(undefined)
-                        },
-                      )
-                    } else {
-                      openTileInfo(tile.id)
-                    }
-                    return
-                  }
-                  if (isActive && isReachable) {
-                    void animateMovePath(tile.id)
-                  } else if (
-                    isActive &&
-                    isShortcutObstacle &&
-                    shortcutLanding
-                  ) {
-                    void animateMovePath(shortcutLanding.id)
-                  } else if (isAvailableStart) {
-                    onChooseStart(tile.id)
-                  } else {
-                    openTileInfo(tile.id)
+                role="button"
+                tabIndex={
+                  isReachable || isAvailableStart || isShortcutObstacle ? 0 : -1
+                }
+                aria-label={
+                  localPlayer?.fogCostsHidden
+                    ? `${terrainLabels[tile.terrain]} — koszt ukryty`
+                    : tileDescription(tile)
+                }
+                onClick={selectTile}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    selectTile()
                   }
                 }}
               >
@@ -1563,6 +1661,7 @@ export function HexMap({
                 onClick={(event) => {
                   event.stopPropagation()
                   if (isActive) {
+                    setMoveProposal(undefined)
                     setSelectedDragonId(selected ? undefined : dragon.id)
                     setSelectedHexId(tile.id)
                   }
@@ -1805,100 +1904,181 @@ export function HexMap({
               })}
           </g>
         )}
+        {movePreview && previewPoints.length > 1 && (
+          <g
+            className="map-route-preview"
+            pointerEvents="none"
+            aria-hidden="true"
+          >
+            <polyline
+              className="map-route-outline"
+              points={previewPoints
+                .map((point) => `${point.x},${point.y}`)
+                .join(' ')}
+            />
+            <polyline
+              className="map-route-line"
+              points={previewPoints
+                .map((point) => `${point.x},${point.y}`)
+                .join(' ')}
+            />
+            {previewPoints.slice(1).map((point, index) => (
+              <g
+                key={movePreview.hexIds[index]}
+                transform={`translate(${point.x} ${point.y})`}
+              >
+                {index === previewPoints.length - 2 && (
+                  <circle className="map-route-destination" r="18" />
+                )}
+                <circle className="map-route-step" r="6.5" />
+                <text textAnchor="middle" y="2.5">
+                  {index + 1}
+                </text>
+              </g>
+            ))}
+          </g>
+        )}
       </svg>
       <dialog
-        ref={paymentDialogRef}
-        className="tile-info-dialog movement-payment-dialog"
-        aria-labelledby="movement-payment-title"
-        onClose={() => {
-          paymentResolverRef.current?.(null)
-          paymentResolverRef.current = null
-          setPendingPayment(undefined)
+        ref={moveDialogRef}
+        className="tile-info-dialog map-move-dialog"
+        aria-labelledby="map-move-title"
+        onClose={() => setMoveProposal(undefined)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close()
         }}
       >
-        {pendingPayment && (
+        {movePreview && moveProposal && (
           <div className="tile-info-content">
             <header>
               <div>
-                <small>Koszt przejścia</small>
-                <h2 id="movement-payment-title">Wybierz punkty ruchu</h2>
+                <h2 id="map-move-title">Potwierdź ruch</h2>
               </div>
+              <IconButton
+                type="button"
+                aria-label="Anuluj ruch"
+                onClick={() => moveDialogRef.current?.close()}
+                icon="close"
+              />
             </header>
-            <p>Wydaj {pendingPayment.amount} punktów dowolnego rodzaju.</p>
-            <div className="movement-payment-options">
-              {movementTypes
-                .filter((type) => pendingPayment.available[type] > 0)
-                .map((type) => (
-                  <div
-                    key={type}
-                    className="movement-payment-option"
-                    data-resource={type.toLowerCase()}
-                  >
-                    <span>
-                      {movementLabels[type]}: {selectedPayment[type]} /{' '}
-                      {pendingPayment.available[type]}
-                    </span>
-                    <div>
-                      <button
-                        type="button"
-                        aria-label={`Odejmij punkt: ${movementLabels[type]}`}
-                        disabled={selectedPayment[type] === 0}
-                        onClick={() =>
-                          setSelectedPayment((current) => ({
-                            ...current,
-                            [type]: current[type] - 1,
-                          }))
-                        }
-                      >
-                        −
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Dodaj punkt: ${movementLabels[type]}`}
-                        disabled={
-                          selectedPayment[type] >=
-                            pendingPayment.available[type] ||
-                          movementTypes.reduce(
-                            (sum, key) => sum + selectedPayment[key],
-                            0,
-                          ) >= pendingPayment.amount
-                        }
-                        onClick={() =>
-                          setSelectedPayment((current) => ({
-                            ...current,
-                            [type]: current[type] + 1,
-                          }))
-                        }
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                ))}
-            </div>
-            <div className="movement-payment-actions">
+
+            {movePreview.payment && movePreview.payment.anyAmount > 0 && (
+              <section
+                className="route-payment"
+                aria-label="Wybór punktów na całą trasę"
+              >
+                <div className="route-payment-options">
+                  {movementTypes
+                    .filter(
+                      (type) => (localPlayer?.availableMovement[type] ?? 0) > 0,
+                    )
+                    .map((type) => {
+                      const payment = movePreview.payment!
+                      const label = {
+                        GREEN: 'Zielone',
+                        BLUE: 'Niebieskie',
+                        YELLOW: 'Żółte',
+                        WILD: 'Uniwersalne',
+                      }[type]
+                      return (
+                        <div
+                          key={type}
+                          className="route-payment-option"
+                          data-resource={type.toLowerCase()}
+                        >
+                          <div className="route-payment-resource">
+                            <strong>{label}</strong>
+                            <small>
+                              Masz: {localPlayer!.availableMovement[type]} ·
+                              Zarezerwowane: {payment.reserved[type]}
+                            </small>
+                            <small>
+                              Do wyboru: {payment.availableForAny[type]}
+                            </small>
+                          </div>
+                          <div className="route-payment-counter">
+                            <IconButton
+                              type="button"
+                              aria-label={`Odejmij punkt: ${label}`}
+                              disabled={selectedPayment[type] === 0}
+                              onClick={() =>
+                                setSelectedPayment((current) => ({
+                                  ...current,
+                                  [type]: current[type] - 1,
+                                }))
+                              }
+                              icon="minus"
+                            />
+                            <output aria-label={`Wybrane punkty: ${label}`}>
+                              {selectedPayment[type]}
+                            </output>
+                            <IconButton
+                              type="button"
+                              aria-label={`Dodaj punkt: ${label}`}
+                              disabled={
+                                selectedPayment[type] >=
+                                  payment.availableForAny[type] ||
+                                selectedAnyAmount >= payment.anyAmount
+                              }
+                              onClick={() =>
+                                setSelectedPayment((current) => ({
+                                  ...current,
+                                  [type]: current[type] + 1,
+                                }))
+                              }
+                              icon="plus"
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                </div>
+                {movePreview.payment.reserved.WILD > 0 && (
+                  <small>
+                    Uniwersalne punkty są też zarezerwowane do zastąpienia
+                    brakujących kolorów.
+                  </small>
+                )}
+              </section>
+            )}
+            {movePreview.campStopHexId && (
+              <p className="map-move-note">
+                Trasa kończy się w kręgu run. Po wyborze nagrody wskaż dalszy
+                cel.
+              </p>
+            )}
+            <div className="map-move-actions">
               <button
                 type="button"
-                onClick={() => paymentDialogRef.current?.close()}
+                onClick={() => moveDialogRef.current?.close()}
               >
                 Anuluj
               </button>
               <button
                 type="button"
                 className="primary-button"
-                disabled={
-                  movementTypes.reduce(
-                    (sum, type) => sum + selectedPayment[type],
-                    0,
-                  ) !== pendingPayment.amount
-                }
+                disabled={!paymentIsComplete}
                 onClick={() => {
-                  paymentResolverRef.current?.(selectedPayment)
-                  paymentResolverRef.current = null
-                  paymentDialogRef.current?.close()
+                  if (
+                    !playerId ||
+                    latestGameRef.current !== moveProposal.game
+                  ) {
+                    moveDialogRef.current?.close()
+                    return
+                  }
+                  const plan = createMovePathPaymentPlan(
+                    game,
+                    playerId,
+                    movePreview.hexIds,
+                    movePreview.payment ? selectedPayment : undefined,
+                  )
+                  if (!plan) return
+                  moveDialogRef.current?.close()
+                  setMoveProposal(undefined)
+                  void animateMovePath(plan)
                 }}
               >
-                Wykonaj ruch
+                Zatwierdź i rusz
               </button>
             </div>
           </div>
@@ -1931,13 +2111,12 @@ export function HexMap({
                     : terrainLabels[inspectedTile.terrain]}
                 </h2>
               </div>
-              <button
+              <IconButton
                 type="button"
                 aria-label="Zamknij informacje o polu"
                 onClick={() => tileInfoDialogRef.current?.close()}
-              >
-                ×
-              </button>
+                icon="close"
+              />
             </header>
             {inspectedDragon ? (
               <div className="dragon-info-box">

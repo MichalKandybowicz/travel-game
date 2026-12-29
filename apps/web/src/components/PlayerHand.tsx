@@ -1,3 +1,4 @@
+import { IconButton } from './IconButton.js'
 import { CARD_BY_ID, SACRIFICE_COOLDOWN_TURNS } from '@shared'
 import { useRef, useState, type ReactNode } from 'react'
 import type { CardPlayMode, GameState, PlayerState } from '@shared'
@@ -274,14 +275,13 @@ export function PlayerHand({
                   : 'Karta'}
               </h2>
             </div>
-            <button
+            <IconButton
               type="button"
               className="market-dialog-close"
-              aria-label="Zamknij"
+              aria-label="Zamknij wybór zagrania"
               onClick={() => cardDialogRef.current?.close()}
-            >
-              ×
-            </button>
+              icon="close"
+            />
           </header>
           {selectedDefinition && selectedCard && (
             <>
@@ -368,14 +368,13 @@ export function PlayerHand({
               <small>Wybór celu</small>
               <h2 id="curse-target-title">Na kogo rzucić klątwę?</h2>
             </div>
-            <button
+            <IconButton
               type="button"
               className="market-dialog-close"
-              aria-label="Zamknij"
+              aria-label="Zamknij wybór celu klątwy"
               onClick={() => curseTargetDialogRef.current?.close()}
-            >
-              ×
-            </button>
+              icon="close"
+            />
           </header>
           {pendingCurseDefinition && (
             <div className="curse-target-summary">
@@ -421,14 +420,13 @@ export function PlayerHand({
               <small>Rytuał ognia</small>
               <h2 id="sacrifice-dialog-title">Spal kartę</h2>
             </div>
-            <button
+            <IconButton
               type="button"
               className="market-dialog-close"
-              aria-label="Zamknij"
+              aria-label="Zamknij spalanie karty"
               onClick={() => sacrificeDialogRef.current?.close()}
-            >
-              ×
-            </button>
+              icon="close"
+            />
           </header>
           <p className="sacrifice-dialog-warning">
             Karta zniknie z talii na stałe. Po rytuale ponowne spalanie będzie

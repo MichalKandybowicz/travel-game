@@ -775,6 +775,209 @@ const spendMove = (
   player.availableMovement = remainingPool
 }
 
+export interface MovePathPaymentOptions {
+  reserved: MovementPool
+  availableForAny: MovementPool
+  anyAmount: number
+}
+
+export interface MovePathPreview {
+  hexIds: string[]
+  requirements: MoveRequirement[]
+  totalCost: number | undefined
+  payment?: MovePathPaymentOptions
+  campStopHexId?: string
+}
+
+export interface MovePathPaymentPlan {
+  steps: { hexId: string; anyMovementSpent: MovementPool }[]
+  spent: MovementPool
+}
+
+// Collect the whole route before reserving resources. Paying an early ANY
+// cost greedily can otherwise consume a color needed by a later step.
+const getMovePathRequirements = (
+  gameState: GameState,
+  playerId: string,
+  path: readonly string[],
+) => {
+  const player = gameState.players.find((entry) => entry.id === playerId)
+  if (
+    !player ||
+    !path.length ||
+    gameState.status !== 'ACTIVE' ||
+    gameState.currentPlayerId !== playerId ||
+    player.pendingCampReward
+  )
+    return undefined
+  const tiles = prepareMovementTiles(gameState.map.tiles)
+  const byId = new Map(tiles.map((tile) => [tile.id, tile]))
+  let from = byId.get(player.position)
+  if (!from) return undefined
+  const simulated = { ...player }
+  const totals = new Map<MoveRequirement['type'], number>()
+  const steps: {
+    from: HexTile
+    to: HexTile
+    requirements: MoveRequirement[]
+  }[] = []
+  let campStopHexId: string | undefined
+  for (const [index, id] of path.entries()) {
+    const to = byId.get(id)
+    if (
+      !to ||
+      to.isBlocked ||
+      to.terrain === 'MOUNTAIN' ||
+      to.terrain === 'UNKNOWN' ||
+      to.difficulty < 0 ||
+      (gameState.settings.allowSharedTiles === false &&
+        !simulated.sharedTileAccessAvailable &&
+        gameState.players.some(
+          (other) => other.id !== playerId && other.position === id,
+        ))
+    )
+      return undefined
+    const requirements = getEffectiveMoveRequirements(
+      simulated,
+      from,
+      to,
+      tiles,
+      gameState.dragons,
+    )
+    if (!requirements.length) return undefined
+    for (const requirement of requirements) {
+      totals.set(
+        requirement.type,
+        (totals.get(requirement.type) ?? 0) + requirement.amount,
+      )
+    }
+    steps.push({ from, to, requirements })
+    if (axialDistance(from, to) === 1) simulated.guidedMoveAvailable = false
+    else simulated.shortcutMoveAvailable = false
+    if (to.terrain === 'GOAL' && index < path.length - 1) return undefined
+    if (to.terrain === 'CAMP' && !player.claimedCampIds?.includes(id)) {
+      campStopHexId = id
+      break
+    }
+    simulated.position = id
+    from = to
+  }
+  const reserved = createMovementPool()
+  for (const type of ['GREEN', 'BLUE', 'YELLOW'] as const) {
+    const amount = totals.get(type) ?? 0
+    reserved[type] = Math.min(player.availableMovement[type], amount)
+    reserved.WILD += amount - reserved[type]
+  }
+  if (reserved.WILD > player.availableMovement.WILD) return undefined
+  const availableForAny = { ...player.availableMovement }
+  for (const type of ['GREEN', 'BLUE', 'YELLOW', 'WILD'] as const)
+    availableForAny[type] -= reserved[type]
+  const anyAmount = totals.get('ANY') ?? 0
+  if (
+    Object.values(availableForAny).reduce((sum, amount) => sum + amount, 0) <
+    anyAmount
+  )
+    return undefined
+  return {
+    player,
+    tiles,
+    steps,
+    campStopHexId,
+    requirements: [...totals].map(([type, amount]) => ({ type, amount })),
+    payment: { reserved, availableForAny, anyAmount },
+  }
+}
+
+export const getMovePathPreview = (
+  gameState: GameState,
+  playerId: string,
+  path: readonly string[],
+): MovePathPreview | undefined => {
+  const route = getMovePathRequirements(gameState, playerId, path)
+  if (!route) return undefined
+  const hidden = route.player.fogCostsHidden
+  return {
+    hexIds: route.steps.map((step) => step.to.id),
+    requirements: hidden ? [] : route.requirements,
+    totalCost: hidden
+      ? undefined
+      : route.requirements.reduce(
+          (sum, requirement) => sum + requirement.amount,
+          0,
+        ),
+    ...(!hidden ? { payment: route.payment } : {}),
+    ...(route.campStopHexId ? { campStopHexId: route.campStopHexId } : {}),
+  }
+}
+
+// Convert a single, route-wide choice into exact payments for each server move.
+// Reserving every mandatory color (including WILD substitutions) guarantees that
+// the chosen ANY payment cannot strand the player halfway through the route.
+export const createMovePathPaymentPlan = (
+  gameState: GameState,
+  playerId: string,
+  path: readonly string[],
+  selectedAny?: MovementPool,
+): MovePathPaymentPlan | undefined => {
+  const route = getMovePathRequirements(gameState, playerId, path)
+  if (!route) return undefined
+  const types = ['GREEN', 'BLUE', 'WILD', 'YELLOW'] as const
+  const choice = selectedAny ? { ...selectedAny } : createMovementPool()
+  if (!selectedAny) {
+    let left = route.payment.anyAmount
+    for (const type of types) {
+      choice[type] = Math.min(route.payment.availableForAny[type], left)
+      left -= choice[type]
+    }
+  }
+  if (
+    types.some(
+      (type) =>
+        !Number.isSafeInteger(choice[type]) ||
+        choice[type] < 0 ||
+        choice[type] > route.payment.availableForAny[type],
+    ) ||
+    Object.values(choice).reduce((sum, amount) => sum + amount, 0) !==
+      route.payment.anyAmount
+  )
+    return undefined
+  const simulated = {
+    ...route.player,
+    availableMovement: { ...route.player.availableMovement },
+  }
+  const remaining = { ...choice }
+  const steps: MovePathPaymentPlan['steps'] = []
+  for (const step of route.steps) {
+    let left = step.requirements
+      .filter((requirement) => requirement.type === 'ANY')
+      .reduce((sum, requirement) => sum + requirement.amount, 0)
+    const anyMovementSpent = createMovementPool()
+    for (const type of types) {
+      anyMovementSpent[type] = Math.min(remaining[type], left)
+      remaining[type] -= anyMovementSpent[type]
+      left -= anyMovementSpent[type]
+    }
+    spendMove(
+      simulated,
+      step.from,
+      step.to,
+      route.tiles,
+      anyMovementSpent,
+      gameState.dragons,
+    )
+    if (axialDistance(step.from, step.to) === 1)
+      simulated.guidedMoveAvailable = false
+    else simulated.shortcutMoveAvailable = false
+    simulated.position = step.to.id
+    steps.push({ hexId: step.to.id, anyMovementSpent })
+  }
+  const spent = createMovementPool()
+  for (const type of types)
+    spent[type] =
+      route.player.availableMovement[type] - simulated.availableMovement[type]
+  return { steps, spent }
+}
+
 const nextPlayerId = (gameState: GameState): string => {
   const index = gameState.players.findIndex(
     (player) => player.id === gameState.currentPlayerId,

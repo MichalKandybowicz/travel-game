@@ -1,3 +1,4 @@
+import { IconButton } from './IconButton.js'
 import { CARD_BY_ID, type MovementType } from '@shared'
 import type { CardDefinition, CardInstance, PlayerState } from '@shared'
 import { useRef } from 'react'
@@ -192,13 +193,12 @@ export function DeckPreview({ player }: { player: PlayerState | undefined }) {
               <small>Podsumowanie kart</small>
               <h2 id="deck-dialog-title">Moja talia</h2>
             </div>
-            <button
+            <IconButton
               type="button"
               aria-label="Zamknij talię"
               onClick={() => dialogRef.current?.close()}
-            >
-              ×
-            </button>
+              icon="close"
+            />
           </header>
           <p className="deck-dialog-lead">
             Karty zagrane po zakończeniu tury czekają tutaj na przetasowanie.

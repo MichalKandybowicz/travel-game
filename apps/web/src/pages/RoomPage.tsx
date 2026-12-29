@@ -1,3 +1,4 @@
+import { IconButton } from '../components/IconButton.js'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { defaultSettings, useGameStore } from '../store.js'
@@ -344,15 +345,14 @@ export function RoomPage() {
                   </span>
                 )}
                 {isHost && player.isBot && (
-                  <button
+                  <IconButton
                     type="button"
                     className="lobby-remove-bot"
                     aria-label={`Usuń ${player.name}`}
                     title={`Usuń ${player.name}`}
                     onClick={() => removeBot(player.id)}
-                  >
-                    ×
-                  </button>
+                    icon="close"
+                  />
                 )}
               </li>
             ))}

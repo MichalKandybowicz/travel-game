@@ -1,3 +1,4 @@
+import { IconButton } from './IconButton.js'
 import { useRef, useState } from 'react'
 import type { PlayerState } from '@shared'
 import { tokenDescription, tokenPresentation } from '../tokenPresentation.js'
@@ -66,14 +67,13 @@ export function PlayerTokens({
                 {selectedPresentation?.label ?? 'Wybierz runę'}
               </h2>
             </div>
-            <button
+            <IconButton
               type="button"
               className="market-dialog-close"
-              aria-label="Zamknij"
+              aria-label="Zamknij runy"
               onClick={() => dialogRef.current?.close()}
-            >
-              ×
-            </button>
+              icon="close"
+            />
           </header>
           <p className="token-choice-rule">
             Możesz użyć jednej runy w rundzie.

@@ -1,3 +1,4 @@
+import { IconButton } from '../components/IconButton.js'
 import { useEffect, useRef, useState } from 'react'
 import { CARD_BY_ID, type CurseEvent } from '@shared'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -332,13 +333,12 @@ export function GamePage() {
               </p>
             )}
           </div>
-          <button
+          <IconButton
             type="button"
             aria-label="Zamknij powiadomienie o klątwie"
             onClick={() => setVisibleCurse(undefined)}
-          >
-            ×
-          </button>
+            icon="close"
+          />
         </div>
       )}
       {game.status === 'FINISHED' && (

@@ -1,3 +1,4 @@
+import { IconButton } from './IconButton.js'
 import { useRef, useState } from 'react'
 import {
   CARD_DEFINITIONS,
@@ -90,14 +91,13 @@ export function CardCatalog() {
               <small>ATLAS MAGII</small>
               <h2 id="catalog-title">Karty i runy</h2>
             </div>
-            <button
+            <IconButton
               type="button"
               className="market-dialog-close"
               aria-label="Zamknij katalog"
               onClick={() => dialogRef.current?.close()}
-            >
-              ×
-            </button>
+              icon="close"
+            />
           </header>
           <div className="catalog-sections" aria-label="Rodzaj przedmiotów">
             <button

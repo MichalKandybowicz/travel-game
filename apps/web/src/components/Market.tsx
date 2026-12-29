@@ -1,3 +1,4 @@
+import { IconButton } from './IconButton.js'
 import { useRef } from 'react'
 import { CARD_BY_ID, getMarketTier, getMarketCardCopyLimit } from '@shared'
 import type { GameState, PlayerState } from '@shared'
@@ -65,14 +66,13 @@ export function Market({ game, player, isActive, onBuyCard }: MarketProps) {
               <small>Wędrowny kram zaklęć</small>
               <h2 id="market-title">Magiczny bazar</h2>
             </div>
-            <button
+            <IconButton
               type="button"
               className="market-dialog-close"
               aria-label="Zamknij sklep"
               onClick={() => dialogRef.current?.close()}
-            >
-              ×
-            </button>
+              icon="close"
+            />
           </header>
           <div className="market-dialog-summary">
             <div className="market-gold">

@@ -1493,39 +1493,6 @@ select {
   background: rgba(2, 6, 23, 0.7);
 }
 
-.movement-payment-options {
-  display: grid;
-  gap: 10px;
-}
-
-.movement-payment-option,
-.movement-payment-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.movement-payment-option {
-  padding: 10px 12px;
-  border: 1px solid rgba(183, 214, 191, 0.4);
-  border-radius: 10px;
-}
-
-.movement-payment-option div {
-  display: flex;
-  gap: 8px;
-}
-
-.movement-payment-option button {
-  min-width: 34px;
-  min-height: 34px;
-}
-
-.movement-payment-actions {
-  justify-content: flex-end;
-}
-
 .tile-info-content {
   display: grid;
   gap: 16px;
@@ -1558,16 +1525,11 @@ select {
   font-family: Georgia, 'Times New Roman', serif;
 }
 
-.tile-info-content header button {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border: 1px solid rgba(216, 230, 216, 0.35);
+.tile-info-content header .icon-button {
+  border-color: rgba(216, 230, 216, 0.35);
   border-radius: 9px;
   background: #1a3b42;
   color: #f8fafc;
-  font-size: 1.4rem;
-  cursor: pointer;
 }
 
 .tile-info-content > p,
@@ -1842,14 +1804,6 @@ select {
 
 .market-dialog-header h2 {
   margin: 3px 0 0;
-}
-
-.market-dialog-close {
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  font-size: 1.5rem;
-  line-height: 1;
 }
 
 .market-dialog-summary p {
@@ -2774,12 +2728,6 @@ select {
   line-height: 1.45;
 }
 
-.deck-dialog-content header button {
-  min-width: 36px;
-  min-height: 36px;
-  font-size: 1.3rem;
-}
-
 .deck-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(260px, 1fr));
@@ -3669,15 +3617,8 @@ select {
 }
 
 .lobby-remove-bot {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  flex: none;
   border-color: rgba(248, 113, 113, 0.45);
   color: #fca5a5;
-  font-size: 1.1rem;
 }
 
 .lobby-player-hint {
@@ -4536,4 +4477,211 @@ select {
 
 .map-player-marker--moving {
   filter: drop-shadow(0 3px 2px rgba(2, 6, 23, 0.65));
+}
+
+.map-move-dialog {
+  position: fixed;
+  inset: auto;
+  left: var(--move-dialog-x, 50%);
+  top: var(--move-dialog-y, 50%);
+  transform: translate(-50%, -50%);
+  margin: 0;
+  width: min(420px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+}
+
+.map-move-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.3);
+}
+
+.map-move-summary,
+.route-payment,
+.route-payment-resource {
+  display: grid;
+  gap: 7px;
+}
+
+.map-move-summary small,
+.route-payment small,
+.route-payment p,
+.map-move-note {
+  color: #bcd0cf;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.map-move-total {
+  color: #ffe1a1;
+  font-size: 1.2rem;
+}
+
+.map-move-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.route-payment-heading {
+  display: grid;
+  gap: 5px;
+}
+.route-payment-heading > span {
+  color: #ffe1a1;
+  font-size: 0.9rem;
+}
+.route-payment p {
+  margin: 0 0 5px;
+}
+.route-payment-options {
+  display: grid;
+  gap: 8px;
+}
+.route-payment-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid #416366;
+  border-left: 4px solid #9de0b0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.route-payment-option[data-resource='blue'] {
+  border-left-color: #80c9f0;
+}
+.route-payment-option[data-resource='yellow'] {
+  border-left-color: #f3d37a;
+}
+.route-payment-option[data-resource='wild'] {
+  border-left-color: #d3a6ef;
+}
+.route-payment-resource {
+  gap: 2px;
+}
+.route-payment-counter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.route-payment-counter output {
+  min-width: 16px;
+  text-align: center;
+  font-weight: 800;
+}
+
+.map-route-preview polyline {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-route-outline {
+  stroke: #102b32;
+  stroke-width: 7px;
+}
+
+.map-route-line {
+  stroke: #ffe1a1;
+  stroke-width: 3px;
+  stroke-dasharray: 6 4;
+}
+
+.map-route-step {
+  fill: #fff0c4;
+  stroke: #102b32;
+  stroke-width: 1.2px;
+}
+
+.map-route-destination {
+  fill: rgba(255, 225, 161, 0.12);
+  stroke: #ffe1a1;
+  stroke-width: 2px;
+}
+
+.map-route-preview text {
+  fill: #102b32;
+  font-size: 7px;
+  font-weight: 900;
+}
+
+.map-tile:focus,
+.map-tile:focus-visible {
+  outline: none;
+}
+
+.map-tile:focus-visible > polygon:first-of-type {
+  stroke: #fff3cf;
+  stroke-width: 3px;
+}
+
+@media (max-width: 480px) {
+  .map-move-dialog .tile-info-content {
+    padding: 16px;
+    gap: 14px;
+  }
+  .route-payment-option {
+    flex-wrap: wrap;
+  }
+  .route-payment-counter {
+    margin-left: auto;
+  }
+}
+
+/* Geometry, rather than a font glyph's baseline, centers all icon controls. */
+button.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.icon-button > svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
+button.icon-button:focus-visible {
+  outline: 2px solid #edc185;
+  outline-offset: 3px;
+}
+
+.market-dialog-header,
+.deck-dialog-header {
+  align-items: flex-start;
+}
+
+.market-dialog-header > div,
+.deck-dialog-header > div,
+.tile-info-content header > div {
+  min-width: 0;
+}
+
+.market-dialog-header h2,
+.deck-dialog-header h2,
+.tile-info-content header h2 {
+  overflow-wrap: anywhere;
+}
+
+.route-payment-counter output {
+  min-width: 2ch;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-move-actions {
+  flex-wrap: wrap;
 }
