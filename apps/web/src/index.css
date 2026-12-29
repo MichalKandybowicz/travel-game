@@ -3000,7 +3000,7 @@ select {
 
 .reachable-hex {
   cursor: pointer;
-  animation: rune-pulse 1.65s ease-in-out infinite;
+  /* Keep distant reachable tiles static instead of repainting every tile. */
 }
 
 .curse-target-hex {
@@ -4521,4 +4521,19 @@ select {
     padding-left: 8px;
     padding-right: 8px;
   }
+}
+
+/* Clear tile affordances without a continuously animated filter on the board. */
+.reachable-hex > polygon:first-of-type {
+  stroke: #c8f5d6;
+  stroke-width: 2.8px;
+}
+
+.map-tile:hover > polygon:first-of-type {
+  stroke: #fff3cf;
+  stroke-width: 3px;
+}
+
+.map-player-marker--moving {
+  filter: drop-shadow(0 3px 2px rgba(2, 6, 23, 0.65));
 }

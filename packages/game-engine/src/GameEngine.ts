@@ -26,6 +26,7 @@ import {
 } from '../../shared/src/index.js'
 import {
   axialDistance,
+  HEX_DIRECTIONS,
   generateMap,
   getNeighbors,
   getNeighborCoordinates,
@@ -235,6 +236,30 @@ export const isTerrainInterior = (
     (neighbor) =>
       neighbor.terrain === tile.terrain || neighbor.terrain === 'MOUNTAIN',
   )
+}
+
+// Build a fresh snapshot: maps are mutable, so a cache keyed only by the tiles
+// array could keep stale terrain discounts after a map edit or fog update.
+export const prepareMovementTiles = (
+  tiles: HexTile[],
+): Array<HexTile & { isTerrainInterior: boolean }> => {
+  const byCoordinate = new Map(
+    tiles.map((tile) => [`${tile.q},${tile.r}`, tile]),
+  )
+  return tiles.map((tile) => ({
+    ...tile,
+    isTerrainInterior:
+      tile.isTerrainInterior ??
+      (['JUNGLE', 'WATER', 'DESERT', 'RUBBLE'].includes(tile.terrain) &&
+        HEX_DIRECTIONS.every(([dq, dr]) => {
+          const neighbor = byCoordinate.get(`${tile.q + dq},${tile.r + dr}`)
+          return (
+            !neighbor ||
+            neighbor.terrain === tile.terrain ||
+            neighbor.terrain === 'MOUNTAIN'
+          )
+        })),
+  }))
 }
 
 export const getMoveRequirements = (
@@ -586,11 +611,12 @@ export const getReachableMovePaths = (
   playerId: string,
 ): Map<string, string[]> => {
   const player = gameState.players.find((entry) => entry.id === playerId)
-  const start = gameState.map.tiles.find((tile) => tile.id === player?.position)
+  const tiles: HexTile[] = prepareMovementTiles(gameState.map.tiles)
+  const start = tiles.find((tile) => tile.id === player?.position)
   if (!player || !start) return new Map()
 
   const tilesByCoordinate = new Map(
-    gameState.map.tiles.map((tile) => [`${tile.q},${tile.r}`, tile]),
+    tiles.map((tile) => [`${tile.q},${tile.r}`, tile]),
   )
   const neighborsOf = (tile: HexTile): HexTile[] =>
     getNeighborCoordinates(tile.q, tile.r)
@@ -646,9 +672,7 @@ export const getReachableMovePaths = (
       ) {
         continue
       }
-      if (
-        isDragonBlockedTile(gameState.map.tiles, gameState.dragons, neighbor)
-      ) {
+      if (isDragonBlockedTile(tiles, gameState.dragons, neighbor)) {
         continue
       }
       if (
@@ -656,7 +680,7 @@ export const getReachableMovePaths = (
           current.player,
           current.tile,
           neighbor,
-          gameState.map.tiles,
+          tiles,
           gameState.dragons,
         )
       ) {
@@ -671,7 +695,7 @@ export const getReachableMovePaths = (
         nextPlayer,
         current.tile,
         neighbor,
-        gameState.map.tiles,
+        tiles,
         undefined,
         gameState.dragons,
       )
@@ -758,65 +782,94 @@ const nextPlayerId = (gameState: GameState): string => {
   return gameState.players[(index + 1) % gameState.players.length]!.id
 }
 
+// These ranking costs are symmetric and independent of a player's hand.
+// A single search from all goals serves every player in a published snapshot.
+export const getRouteCostsToGoal = (
+  gameState: GameState,
+): Map<string, number> => {
+  const tiles = prepareMovementTiles(gameState.map.tiles)
+  const byId = new Map(tiles.map((tile) => [tile.id, tile]))
+  const byCoordinate = new Map(
+    tiles.map((tile) => [`${tile.q},${tile.r}`, tile]),
+  )
+  const distances = new Map<string, number>()
+  const queue: Array<{ id: string; cost: number }> = []
+  const push = (entry: { id: string; cost: number }) => {
+    queue.push(entry)
+    let index = queue.length - 1
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2)
+      if (queue[parent]!.cost <= entry.cost) break
+      queue[index] = queue[parent]!
+      index = parent
+    }
+    queue[index] = entry
+  }
+  const pop = () => {
+    const first = queue[0]!
+    const last = queue.pop()!
+    if (queue.length > 0) {
+      let index = 0
+      while (index * 2 + 1 < queue.length) {
+        let child = index * 2 + 1
+        if (
+          child + 1 < queue.length &&
+          queue[child + 1]!.cost < queue[child]!.cost
+        )
+          child += 1
+        if (last.cost <= queue[child]!.cost) break
+        queue[index] = queue[child]!
+        index = child
+      }
+      queue[index] = last
+    }
+    return first
+  }
+  for (const id of gameState.map.goalHexIds ?? [gameState.map.goalHexId]) {
+    if (distances.has(id)) continue
+    distances.set(id, 0)
+    push({ id, cost: 0 })
+  }
+  while (queue.length > 0) {
+    const current = pop()
+    if (current.cost !== distances.get(current.id)) continue
+    const tile = byId.get(current.id)
+    if (!tile) continue
+    for (const [dq, dr] of HEX_DIRECTIONS) {
+      const neighbor = byCoordinate.get(`${tile.q + dq},${tile.r + dr}`)
+      if (!neighbor) continue
+      const requirements = getMoveRequirements(tile, neighbor)
+      if (requirements.length === 0) continue
+      const cost =
+        current.cost +
+        requirements.reduce((sum, requirement) => sum + requirement.amount, 0)
+      if (cost >= (distances.get(neighbor.id) ?? Infinity)) continue
+      distances.set(neighbor.id, cost)
+      push({ id: neighbor.id, cost })
+    }
+  }
+  return distances
+}
+
 export const routeCostToGoal = (
   gameState: GameState,
   player: PlayerState,
-): number => {
-  if (!player.position) return Number.POSITIVE_INFINITY
-  const distances = new Map<string, number>([[player.position, 0]])
-  const pending = new Set([player.position])
-
-  while (pending.size > 0) {
-    const currentId = [...pending].reduce((closestId, candidateId) =>
-      (distances.get(candidateId) ?? Infinity) <
-      (distances.get(closestId) ?? Infinity)
-        ? candidateId
-        : closestId,
-    )
-    pending.delete(currentId)
-    const currentCost = distances.get(currentId)!
-    if (
-      (gameState.map.goalHexIds ?? [gameState.map.goalHexId]).includes(
-        currentId,
-      )
-    )
-      return currentCost
-    const currentTile = gameState.map.tiles.find(
-      (tile) => tile.id === currentId,
-    )
-    if (!currentTile) continue
-
-    for (const neighbor of getNeighbors(gameState.map.tiles, currentTile)) {
-      const requirements = getMoveRequirements(
-        currentTile,
-        neighbor,
-        gameState.map.tiles,
-      )
-      if (requirements.length === 0) continue
-      const edgeCost = requirements.reduce(
-        (sum, requirement) => sum + requirement.amount,
-        0,
-      )
-      const nextCost = currentCost + edgeCost
-      if (nextCost < (distances.get(neighbor.id) ?? Infinity)) {
-        distances.set(neighbor.id, nextCost)
-        pending.add(neighbor.id)
-      }
-    }
-  }
-  return Number.POSITIVE_INFINITY
-}
+): number =>
+  player.position
+    ? (getRouteCostsToGoal(gameState).get(player.position) ?? Infinity)
+    : Infinity
 
 const closestOpponentToGoal = (
   gameState: GameState,
   playerId: string,
 ): PlayerState => {
+  const routeCosts = getRouteCostsToGoal(gameState)
   const opponent = gameState.players
     .filter((player) => player.id !== playerId)
     .map((player, index) => ({
       player,
       index,
-      distance: routeCostToGoal(gameState, player),
+      distance: routeCosts.get(player.position) ?? Infinity,
     }))
     .sort(
       (left, right) =>
@@ -2188,6 +2241,10 @@ const hideSpecialType = (tile: HexTile): HexTile => {
 export const serializePublicGameState = (
   gameState: GameState,
   viewerPlayerId: string,
+  options: {
+    includeRouteCosts?: boolean
+    routeCosts?: ReadonlyMap<string, number>
+  } = {},
 ): GameState => {
   const { undoableCardPlays, ...publicGameState } = gameState
   void undoableCardPlays
@@ -2224,9 +2281,18 @@ export const serializePublicGameState = (
     ...(viewer.scoutedTileIds ?? []),
     ...currentVisibility.scouted,
   ])
+  const indexedTerrain =
+    fogMode === 'NONE'
+      ? undefined
+      : new Map(
+          prepareMovementTiles(gameState.map.tiles).map((tile) => [
+            tile.id,
+            tile,
+          ]),
+        )
   const withTerrainInterior = (tile: HexTile): HexTile => ({
     ...tile,
-    isTerrainInterior: isTerrainInterior(tile, gameState.map.tiles),
+    isTerrainInterior: indexedTerrain!.get(tile.id)!.isTerrainInterior,
   })
   const visibleTiles = gameState.map.tiles.flatMap((tile) => {
     if (fogMode === 'NONE') return [tile]
@@ -2273,6 +2339,10 @@ export const serializePublicGameState = (
       .filter((tile) => tile.terrain !== 'UNKNOWN' && tile.difficulty >= 0)
       .map((tile) => tile.id),
   )
+  const routeCosts =
+    options.includeRouteCosts === false
+      ? undefined
+      : (options.routeCosts ?? getRouteCostsToGoal(gameState))
   return {
     ...publicGameState,
     temporaryBlockedHexes: (gameState.temporaryBlockedHexes ?? []).filter(
@@ -2316,7 +2386,7 @@ export const serializePublicGameState = (
           },
     marketDrawPile: [],
     players: gameState.players.map((player) => {
-      const remainingRouteCost = routeCostToGoal(gameState, player)
+      const remainingRouteCost = routeCosts?.get(player.position) ?? Infinity
       const position = fullyVisibleIds.has(player.position)
         ? player.position
         : ''

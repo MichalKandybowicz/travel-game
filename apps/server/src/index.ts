@@ -19,6 +19,7 @@ import {
   discardCard,
   removePlayer,
   serializePublicGameState,
+  getRouteCostsToGoal,
   useToken as activateToken,
 } from '../../../packages/game-engine/src/index.js'
 import {
@@ -84,6 +85,10 @@ import {
   type RoomPlayerRecord,
   type RoomRecord,
 } from './storage.js'
+import {
+  resetGameStateUpdates,
+  sendGameStateUpdate,
+} from './gameStateUpdates.js'
 import { normalizeLobbyFogSettings } from './fogSettings.js'
 import { addDevCard, devToolsEnabled } from './devTools.js'
 import { normalizeCustomMap } from './customMapValidation.js'
@@ -155,13 +160,17 @@ const emitRoom = async (io: Server, room: RoomRecord): Promise<void> => {
   await storage.saveRoom(room)
   io.to(room.roomCode).emit(EVENTS.roomUpdate, serializeRoom(room))
   if (room.gameState) {
+    let routeCosts: ReturnType<typeof getRouteCostsToGoal> | undefined
     for (const player of room.players) {
       if (!player.socketId) {
         continue
       }
-      io.to(player.socketId).emit(
-        EVENTS.gameState,
-        serializePublicGameState(room.gameState, player.id),
+      const socket = io.sockets.sockets.get(player.socketId)
+      if (!socket) continue
+      routeCosts ??= getRouteCostsToGoal(room.gameState)
+      sendGameStateUpdate(
+        socket,
+        serializePublicGameState(room.gameState, player.id, { routeCosts }),
       )
     }
   }
@@ -1319,6 +1328,7 @@ io.on('connection', (socket) => {
         gamePlayer.name = player.name
       }
     }
+    resetGameStateUpdates(socket)
     socket.join(room.roomCode)
     emitSession(socket.id, io, {
       playerId: player.id,
@@ -1353,6 +1363,7 @@ io.on('connection', (socket) => {
         acknowledge?.({ ok: false })
         return
       }
+      resetGameStateUpdates(socket)
       if (room.status === 'FINISHED') {
         player.connected = false
         delete player.socketId
@@ -2336,7 +2347,24 @@ io.on('connection', (socket) => {
     }
   })
 
+  socket.on(EVENTS.gameSync, (payload: unknown) => {
+    const parsed = roomCodeSchema.safeParse(payload)
+    if (!parsed.success) return
+    const room = roomStore.get(parsed.data.roomCode)
+    if (
+      !room?.gameState ||
+      !authorizeRoomPlayer(room, socket.id, parsed.data.playerId)
+    )
+      return
+    sendGameStateUpdate(
+      socket,
+      serializePublicGameState(room.gameState, parsed.data.playerId),
+      true,
+    )
+  })
+
   socket.on('disconnect', async () => {
+    resetGameStateUpdates(socket)
     for (const room of roomStore.values()) {
       const player = room.players.find((entry) => entry.socketId === socket.id)
       if (!player) {

@@ -4,10 +4,11 @@ import {
   getReachableMovePaths,
   getMoveRequirements,
   getTerrainCost,
+  prepareMovementTiles,
   type MoveRequirement,
 } from '@game-engine'
 import type { GameState, HexTile, MovementPool, PlayerState } from '@shared'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { movementLabels, movementUnitLabel, terrainLabels } from '../labels.js'
 import { playerColor, playerSymbol } from '../playerColors.js'
 import { PlayerBadge } from './PlayerBadge.js'
@@ -184,6 +185,8 @@ export function HexMap({
   blockTargeting,
   onBlockHex,
 }: HexMapProps) {
+  const mapId = useId().replaceAll(':', '')
+  const animatedPlayerRef = useRef<SVGGElement>(null)
   const [rotation, setRotation] = useState(0)
   const hexToPixel = useCallback(
     (q: number, r: number, size: number) => projectHex(q, r, size, rotation),
@@ -412,7 +415,7 @@ export function HexMap({
     setRotation((nextRotation + 360) % 360)
   }
   const rotationDisabled = isAnimatingMove || movingDragonIds.size > 0
-  const [viewportAspectRatio, setViewportAspectRatio] = useState<number>()
+  const [viewportAspectRatio, setViewportAspectRatio] = useState(1)
   useEffect(() => {
     const svg = svgRef.current
     if (!svg) return
@@ -661,6 +664,8 @@ export function HexMap({
   useEffect(() => {
     const dragons = game.dragons ?? []
     const currentDragonHexes = dragonHexRef.current
+    if (dragons.length === 0 && Object.keys(currentDragonHexes).length === 0)
+      return
     const nextDragonIds = new Set(dragons.map((dragon) => dragon.id))
     const immediatePositions: Record<string, { x: number; y: number }> = {}
     const animations: Array<{
@@ -804,7 +809,7 @@ export function HexMap({
     const reducedMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches
-    const stepDuration = reducedMotion ? 80 : 500
+    const stepDuration = reducedMotion ? 0 : 320
     let from = currentTile
     setIsAnimatingMove(true)
     setAnimatedPlayerPosition(hexToPixel(from.q, from.r, HEX_SPACING))
@@ -843,11 +848,21 @@ export function HexMap({
               resolve(false)
               return
             }
-            const progress = Math.min(1, (now - startedAt) / stepDuration)
-            setAnimatedPlayerPosition({
-              x: startPoint.x + (endPoint.x - startPoint.x) * progress,
-              y: startPoint.y + (endPoint.y - startPoint.y) * progress,
-            })
+            const progress =
+              stepDuration === 0
+                ? 1
+                : Math.min(1, (now - startedAt) / stepDuration)
+            const eased = progress * progress * (3 - 2 * progress)
+            const x = startPoint.x + (endPoint.x - startPoint.x) * eased
+            const y =
+              startPoint.y +
+              (endPoint.y - startPoint.y) * eased -
+              Math.sin(progress * Math.PI) * (reducedMotion ? 0 : 5)
+            // Updating only the moving SVG group keeps the board out of the frame loop.
+            animatedPlayerRef.current?.setAttribute(
+              'transform',
+              `translate(${x} ${y})`,
+            )
             if (progress === 1) resolve(true)
             else requestAnimationFrame(frame)
           }
@@ -855,6 +870,7 @@ export function HexMap({
         })
         if (!didAnimate) break
 
+        setAnimatedPlayerPosition(endPoint)
         const moved = await onSelectHex(next.id, anyMovementSpent)
         if (!moved) break
         from = next
@@ -867,15 +883,16 @@ export function HexMap({
     }
   }
   const connections = useMemo(() => {
+    const tiles = prepareMovementTiles(game.map.tiles)
     const byCoordinates = new Map(
-      game.map.tiles.map((tile) => [`${tile.q},${tile.r}`, tile]),
+      tiles.map((tile) => [`${tile.q},${tile.r}`, tile]),
     )
     const directions = [
       [1, 0],
       [1, -1],
       [0, -1],
     ] as const
-    return game.map.tiles.flatMap((tile) =>
+    return tiles.flatMap((tile) =>
       directions.flatMap(([dq, dr]) => {
         const neighbor = byCoordinates.get(`${tile.q + dq},${tile.r + dr}`)
         return neighbor
@@ -883,6 +900,7 @@ export function HexMap({
               {
                 from: tile,
                 to: neighbor,
+                requirements: getMoveRequirements(tile, neighbor),
                 fromPoint: hexToPixel(tile.q, tile.r, HEX_SPACING),
                 toPoint: hexToPixel(neighbor.q, neighbor.r, HEX_SPACING),
               },
@@ -894,9 +912,6 @@ export function HexMap({
 
   // Keep a margin for tile icons and connections crossing the viewport edge.
   const visibleTileIds = useMemo(() => {
-    if (!viewportAspectRatio) {
-      return new Set(game.map.tiles.map((tile) => tile.id))
-    }
     // SVG's default aspect-ratio handling can show more than its viewBox.
     const width =
       Math.max(mapView.width, mapView.height * viewportAspectRatio) / zoom
@@ -1203,10 +1218,18 @@ export function HexMap({
         }}
       >
         <defs>
+          {Object.keys(tilePalette).map((terrain) => (
+            <g key={terrain} id={`${mapId}-terrain-${terrain}`}>
+              <TerrainIcon
+                terrain={terrain as HexTile['terrain']}
+                scale={1.18}
+              />
+            </g>
+          ))}
           {Object.entries(tilePalette).map(([terrain, palette]) => (
             <linearGradient
               key={terrain}
-              id={`hex-${terrain}`}
+              id={`${mapId}-hex-${terrain}`}
               x1="0"
               y1="0"
               x2="0.85"
@@ -1219,7 +1242,7 @@ export function HexMap({
           {visibleConnections.map((connection, index) => (
             <linearGradient
               key={`connection-gradient-${connection.from.id}-${connection.to.id}`}
-              id={`connection-gradient-${index}`}
+              id={`${mapId}-connection-gradient-${index}`}
               gradientUnits="userSpaceOnUse"
               x1={connection.fromPoint.x}
               y1={connection.fromPoint.y}
@@ -1242,7 +1265,7 @@ export function HexMap({
                 y1={connection.fromPoint.y}
                 x2={connection.toPoint.x}
                 y2={connection.toPoint.y}
-                stroke={`url(#connection-gradient-${index})`}
+                stroke={`url(#${mapId}-connection-gradient-${index})`}
                 strokeWidth="36"
                 strokeLinecap="round"
                 opacity="0.96"
@@ -1402,7 +1425,7 @@ export function HexMap({
                 />
                 <polygon
                   points={polygonPoints(x, y, HEX_RADIUS - 2.5)}
-                  fill={`url(#hex-${tile.terrain})`}
+                  fill={`url(#${mapId}-hex-${tile.terrain})`}
                   stroke="rgba(255, 249, 224, 0.24)"
                   strokeWidth="0.65"
                 />
@@ -1439,7 +1462,7 @@ export function HexMap({
                   transform={`translate(${x} ${y - 3})`}
                   className="terrain-glyph"
                 >
-                  <TerrainIcon terrain={tile.terrain} scale={1.18} />
+                  <use href={`#${mapId}-terrain-${tile.terrain}`} />
                 </g>
                 {game.temporaryBlockedHexes?.some(
                   (block) => block.hexId === tile.id,
@@ -1575,13 +1598,15 @@ export function HexMap({
         </g>
         {isAnimatingMove && animatedPlayerPosition && localPlayer && (
           <g
-            className="map-player-marker map-player-marker--active map-player-marker--moving"
+            ref={animatedPlayerRef}
+            transform={`translate(${animatedPlayerPosition.x} ${animatedPlayerPosition.y})`}
+            className="map-player-marker map-player-marker--moving"
             pointerEvents="none"
             aria-hidden="true"
           >
             <circle
-              cx={animatedPlayerPosition.x}
-              cy={animatedPlayerPosition.y + 7}
+              cx={0}
+              cy={7}
               r="9"
               fill={playerColor(
                 game.players.findIndex((player) => player.id === playerId),
@@ -1596,8 +1621,8 @@ export function HexMap({
                 localPlayer.symbol,
               )}
               size={13}
-              x={animatedPlayerPosition.x - 6.5}
-              y={animatedPlayerPosition.y + 0.5}
+              x={-6.5}
+              y={0.5}
             />
           </g>
         )}
@@ -1658,11 +1683,7 @@ export function HexMap({
                       game.map.tiles,
                       game.dragons,
                     )
-                  : getMoveRequirements(
-                      connection.from,
-                      connection.to,
-                      game.map.tiles,
-                    )
+                  : connection.requirements
             if (requirements.length === 0) return null
 
             if (requirements.length === 1) {
@@ -1760,11 +1781,7 @@ export function HexMap({
                 (connection) =>
                   (connection.from.id === currentTile.id ||
                     connection.to.id === currentTile.id) &&
-                  getMoveRequirements(
-                    connection.from,
-                    connection.to,
-                    game.map.tiles,
-                  ).length > 0,
+                  connection.requirements.length > 0,
               )
               .map((connection) => {
                 const middleX =

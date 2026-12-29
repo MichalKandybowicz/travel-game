@@ -14,6 +14,7 @@ export const EVENTS = {
   gameStart: 'game:start',
   gameChooseStart: 'game:choose-start',
   gameState: 'game:state',
+  gameSync: 'game:sync',
   gamePlayCard: 'game:play-card',
   gameUndoCardPlay: 'game:undo-card-play',
   gameDevAddCard: 'game:dev-add-card',

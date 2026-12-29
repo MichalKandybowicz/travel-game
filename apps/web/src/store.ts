@@ -1,3 +1,4 @@
+import { applyGameStateUpdate } from './gameUpdates.js'
 import { io, type Socket } from 'socket.io-client'
 import { create } from 'zustand'
 import {
@@ -6,6 +7,7 @@ import {
   type CardPlayMode,
   type GameError,
   type GameState,
+  type GameStateUpdate,
   type MapSettings,
   type MovementPool,
   type PlayerColor,
@@ -79,10 +81,12 @@ const authRequest = async (
 
 let socket: Socket | undefined
 let handlersRegistered = false
+let gameSyncPending = false
 
 interface GameStore {
   room: RoomState | undefined
   game: GameState | undefined
+  gameMapVersion: string | undefined
   session: SessionState | undefined
   account: AccountSession | undefined
   authError: string | undefined
@@ -136,7 +140,7 @@ interface GameStore {
 
 export const getSocket = (): Socket => {
   if (!socket) {
-    socket = io(serverUrl)
+    socket = io(serverUrl, { auth: { gameStateProtocol: 1 } })
   }
   return socket
 }
@@ -144,6 +148,7 @@ export const getSocket = (): Socket => {
 export const useGameStore = create<GameStore>((set, get) => ({
   room: undefined,
   game: undefined,
+  gameMapVersion: undefined,
   session: readStored<SessionState>(sessionStorageKey),
   account: readStored<AccountSession>(accountStorageKey),
   authError: undefined,
@@ -160,7 +165,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
           get().reconnectToRoom(roomCode)
         }
       })
-      client.on('disconnect', () => set({ connected: false }))
+      client.on('disconnect', () => {
+        gameSyncPending = false
+        set({ connected: false })
+      })
       client.on(EVENTS.sessionUpdate, (session: SessionState) => {
         localStorage.setItem(sessionStorageKey, JSON.stringify(session))
         set((state) => {
@@ -192,19 +200,32 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }
         })
       })
-      client.on(EVENTS.gameState, (game: GameState) => {
-        set((state) =>
-          state.session?.roomCode === game.roomCode
-            ? {
-                game,
-                room:
-                  state.room?.roomCode === game.roomCode
-                    ? state.room
-                    : undefined,
-                error: undefined,
-              }
-            : state,
+      client.on(EVENTS.gameState, (update: GameStateUpdate | GameState) => {
+        const state = get()
+        if (state.session?.roomCode !== update.roomCode) return
+        const applied = applyGameStateUpdate(
+          state.game,
+          state.gameMapVersion,
+          update,
         )
+        if (!applied) {
+          if (!gameSyncPending) {
+            gameSyncPending = true
+            client.emit(EVENTS.gameSync, {
+              roomCode: state.session.roomCode,
+              playerId: state.session.playerId,
+            })
+          }
+          return
+        }
+        gameSyncPending = false
+        set({
+          game: applied.game,
+          gameMapVersion: applied.mapVersion,
+          room:
+            state.room?.roomCode === update.roomCode ? state.room : undefined,
+          error: undefined,
+        })
       })
       client.on(EVENTS.gameError, (error: GameError) => {
         set({ error })
@@ -237,7 +258,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   },
   createRoom: (playerName, settings, customMapId) => {
-    set({ room: undefined, game: undefined, error: undefined })
+    gameSyncPending = false
+    set({
+      room: undefined,
+      game: undefined,
+      gameMapVersion: undefined,
+      error: undefined,
+    })
     getSocket().emit(EVENTS.roomCreate, {
       playerName,
       settings,
@@ -246,8 +273,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     })
   },
   joinRoom: (roomCode, playerName) => {
+    gameSyncPending = false
     const session = get().session
-    set({ room: undefined, game: undefined, error: undefined })
+    set({
+      room: undefined,
+      game: undefined,
+      gameMapVersion: undefined,
+      error: undefined,
+    })
     getSocket().emit(EVENTS.roomJoin, {
       roomCode: roomCode.toUpperCase(),
       playerName,
@@ -263,6 +296,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     })
   },
   reconnectToRoom: (roomCode) => {
+    gameSyncPending = false
     const session = get().session
     const account = get().account
     if (!session && !account) {
@@ -536,6 +570,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       session: undefined,
       room: undefined,
       game: undefined,
+      gameMapVersion: undefined,
       account: nextAccount,
       error: undefined,
     })
@@ -566,6 +601,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       session: undefined,
       room: undefined,
       game: undefined,
+      gameMapVersion: undefined,
       account: nextAccount,
       error: undefined,
     })
@@ -613,6 +649,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       session: undefined,
       room: undefined,
       game: undefined,
+      gameMapVersion: undefined,
     })
     socket?.disconnect()
     socket?.connect()

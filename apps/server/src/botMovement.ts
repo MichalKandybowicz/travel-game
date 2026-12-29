@@ -2,6 +2,7 @@ import {
   canAffordMove,
   getEffectiveMoveRequirements,
   getMoveRequirements,
+  prepareMovementTiles,
   serializePublicGameState,
 } from '../../../packages/game-engine/src/index.js'
 import {
@@ -97,7 +98,9 @@ export const buildBotKnowledge = (
   game: GameState,
   playerId: string,
 ): GameState => {
-  const visible = serializePublicGameState(game, playerId)
+  const visible = serializePublicGameState(game, playerId, {
+    includeRouteCosts: false,
+  })
   const visibleTiles = new Map(visible.map.tiles.map((tile) => [tile.id, tile]))
   return {
     ...visible,
@@ -137,8 +140,8 @@ const planBotRoute = (
   game: GameState,
   player: PlayerState,
   startId = player.position,
+  tiles: HexTile[] = prepareMovementTiles(game.map.tiles),
 ): RoutePlan | undefined => {
-  const tiles = game.map.tiles
   const byId = new Map(tiles.map((tile) => [tile.id, tile]))
   const byCoordinates = new Map(
     tiles.map((tile) => [`${tile.q},${tile.r}`, tile]),
@@ -267,7 +270,7 @@ const planBotRoute = (
               player,
               tile,
               neighbor,
-              game.map.tiles,
+              tiles,
               game.dragons,
             )
       if (requirements?.length === 0) continue
@@ -294,13 +297,16 @@ const planBotRoute = (
   }
   if (!destination) return undefined
 
+  const originalTilesById = new Map(
+    game.map.tiles.map((tile) => [tile.id, tile]),
+  )
   const route: HexTile[] = []
   let id = destination.id
   while (id !== start.id) {
     const tile = byId.get(id)
     const parent = previous.get(id)
     if (!tile || !parent) return undefined
-    route.unshift(tile)
+    route.unshift(originalTilesById.get(id)!)
     id = parent
   }
   return { route, cost: distances.get(destination.id)! }
@@ -371,6 +377,7 @@ export const chooseBotStart = (
   player: PlayerState,
 ): string | undefined => {
   const startIds = game.map.startHexIds ?? [game.map.startHexId]
+  const tiles = prepareMovementTiles(game.map.tiles)
   return startIds
     .map((id, index) => ({ id, index }))
     .filter(
@@ -379,7 +386,7 @@ export const chooseBotStart = (
     .map(({ id, index }) => ({
       id,
       score:
-        (planBotRoute(game, player, id)?.cost ?? Infinity) +
+        (planBotRoute(game, player, id, tiles)?.cost ?? Infinity) +
         Math.abs(index - (startIds.length - 1) / 2) * 0.05,
     }))
     .sort((left, right) => left.score - right.score)[0]?.id

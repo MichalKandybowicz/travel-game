@@ -278,6 +278,13 @@ export interface GameState {
   winnerId?: string
 }
 
+// Each update contains current game state; the viewer-specific map is sent
+// only when its version changes, or when the client requests a fresh snapshot.
+export type GameStateUpdate = Omit<GameState, 'map'> & {
+  mapVersion: string
+  map?: GameMap
+}
+
 export interface LobbyPlayer {
   id: string
   name: string
