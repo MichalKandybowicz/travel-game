@@ -23,9 +23,8 @@ import {
   useState,
 } from 'react'
 import { movementLabels, movementUnitLabel, terrainLabels } from '../labels.js'
-import { playerColor, playerSymbol } from '../playerColors.js'
 import { PlayerBadge } from './PlayerBadge.js'
-import { PlayerSymbol } from './PlayerSymbol.js'
+import { PlayerPawn } from './PlayerPawn.js'
 import { TerrainIcon } from './TerrainIcon.js'
 
 const tilePalette: Record<
@@ -1615,27 +1614,20 @@ export function HexMap({
                   const number =
                     game.players.findIndex((entry) => entry.id === player.id) +
                     1
-                  const markerX = x + (index - (occupiedBy.length - 1) / 2) * 13
-                  const markerY = y + 7
+                  const markerX = x + (index - (occupiedBy.length - 1) / 2) * 16
+                  const markerY = y + 3
                   return (
                     <g
                       key={player.id}
                       className={`map-player-marker${player.id === game.currentPlayerId ? ' map-player-marker--active' : ''}`}
                     >
                       <title>{`${player.name}${player.id === playerId ? ' (Ty)' : ''}`}</title>
-                      <circle
-                        cx={markerX}
-                        cy={markerY}
-                        r={player.id === playerId ? 9 : 7.5}
-                        fill={playerColor(number - 1, player.color)}
-                        stroke={player.id === playerId ? '#fff8cc' : '#0f172a'}
-                        strokeWidth={player.id === playerId ? 2.5 : 1.5}
-                      />
-                      <PlayerSymbol
-                        symbol={playerSymbol(number - 1, player.symbol)}
-                        size={player.id === playerId ? 13 : 11}
-                        x={markerX - (player.id === playerId ? 6.5 : 5.5)}
-                        y={markerY - (player.id === playerId ? 6.5 : 5.5)}
+                      <PlayerPawn
+                        player={player}
+                        index={number - 1}
+                        local={player.id === playerId}
+                        x={markerX}
+                        y={markerY}
                       />
                     </g>
                   )
@@ -1699,29 +1691,15 @@ export function HexMap({
           <g
             ref={animatedPlayerRef}
             transform={`translate(${animatedPlayerPosition.x} ${animatedPlayerPosition.y})`}
-            className="map-player-marker map-player-marker--moving"
+            className={`map-player-marker map-player-marker--moving${localPlayer.id === game.currentPlayerId ? ' map-player-marker--active' : ''}`}
             pointerEvents="none"
             aria-hidden="true"
           >
-            <circle
-              cx={0}
-              cy={7}
-              r="9"
-              fill={playerColor(
-                game.players.findIndex((player) => player.id === playerId),
-                localPlayer.color,
-              )}
-              stroke="#fff8cc"
-              strokeWidth="2.5"
-            />
-            <PlayerSymbol
-              symbol={playerSymbol(
-                game.players.findIndex((player) => player.id === playerId),
-                localPlayer.symbol,
-              )}
-              size={13}
-              x={-6.5}
-              y={0.5}
+            <PlayerPawn
+              player={localPlayer}
+              index={game.players.findIndex((player) => player.id === playerId)}
+              local
+              y={3}
             />
           </g>
         )}

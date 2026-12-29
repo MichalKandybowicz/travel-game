@@ -3057,9 +3057,9 @@ select {
   cursor: pointer;
 }
 
-.map-player-marker--active {
-  filter: drop-shadow(0 0 3px #fff3bf) drop-shadow(0 0 7px #c084fc);
-  animation: familiar-float 1.8s ease-in-out infinite;
+.map-player-marker.map-player-marker--active {
+  filter: drop-shadow(0 0 2px #fff3bf) drop-shadow(0 0 5px #c084fcb3);
+  animation: pawn-aura 2.6s ease-in-out infinite;
 }
 
 .hand-panel {
@@ -4144,13 +4144,9 @@ select {
   }
 }
 
-@keyframes familiar-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
+@keyframes pawn-aura {
   50% {
-    transform: translateY(-2px);
+    filter: drop-shadow(0 0 3px #fff8da) drop-shadow(0 0 8px #c084fc);
   }
 }
 
@@ -4158,7 +4154,7 @@ select {
   .journey-page::before,
   .journey-page::after,
   .reachable-hex,
-  .map-player-marker--active,
+  .map-player-marker.map-player-marker--active,
   .curse-popup-magic::before,
   .curse-popup-magic span {
     animation: none;
